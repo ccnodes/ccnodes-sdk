@@ -151,6 +151,27 @@ export interface TxIn {
   prevout?: TxOut;
 }
 
+/** A Zcash post-quantum transparent output (NU8). It has a commitment, no address. */
+export interface PqTxOut {
+  /** Position across `vout` and `pqvout` together. */
+  n: number;
+  value: Sats;
+  parameter_set: string;
+  format: number;
+  scheme: number;
+  commitment: string;
+}
+
+export interface PqTxIn {
+  txid: string;
+  /** The spent output's `n`. */
+  vout: number;
+  sequence: number;
+  scriptsig?: string;
+  /** Absent when it could not be resolved. */
+  prevout?: PqTxOut;
+}
+
 export interface Transaction {
   txid: string;
   version: number;
@@ -167,6 +188,12 @@ export interface Transaction {
   fee?: Sats;
   vin: TxIn[];
   vout: TxOut[];
+  /** Zcash post-quantum inputs. Absent when there are none. */
+  pqvin?: PqTxIn[];
+  /** Zcash post-quantum outputs. Absent when there are none. */
+  pqvout?: PqTxOut[];
+  /** Value a Zcash transaction removes from circulation (ZIP 233). */
+  zip233_amount?: Sats;
   status: TxStatus;
   mweb?: Record<string, unknown>;
   shielded?: Record<string, unknown>;
@@ -408,12 +435,24 @@ export interface HolderCharts {
 export interface MempoolInfo {
   count: number;
   vsize: number;
-  total_fee: Sats;
+  /** Null when it could not be measured. Never 0 for unknown. */
+  total_fee: Sats | null;
 }
 
 export interface MempoolTxs {
   count: number;
-  txs: Array<{ txid: string; fee: Sats; vsize: number; feerate: number; time: number }>;
+  /**
+   * `fee` and `vsize` are null when the node does not state them. `feerate` is
+   * null without both, or when `vsize` is 0 (Litecoin's MWEB-only transactions).
+   */
+  txs: Array<{
+    txid: string;
+    fee: Sats | null;
+    vsize: number | null;
+    feerate: number | null;
+    time: number;
+  }>;
+  /** Transactions with a null `feerate` are in `count` but in no band. */
   histogram: Array<{ from: number | null; to: number | null; count: number; vsize: number }>;
 }
 
