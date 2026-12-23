@@ -136,8 +136,13 @@ export interface Block {
   /** Value of all outputs. Absent in most lists of recent blocks (`blocks`). */
   total_out?: Sats;
   total_out_str?: string;
+  /** Fees paid by the block's transactions. Only on a single block; absent when unknown. */
   total_fees?: Sats;
   total_fees_str?: string;
+  /**
+   * New coins the block may create; its miner may have taken less. Only on a
+   * single block. Absent when unknown: where rewards are random, for example.
+   */
   subsidy?: Sats;
   subsidy_str?: string;
   /** Absent when the block's miner was not identified. */
@@ -567,7 +572,13 @@ export interface HolderCharts {
   /** Null when `range` has no snapshot. */
   since: number | null;
   t: number[];
-  supply: string[];
+  /**
+   * Whether the snapshot passed the check against the node: false when it
+   * failed, null when it never had one. Sent since API v0.8.0.
+   */
+  verified?: Array<boolean | null>;
+  /** Null where `verified` is not true (since API v0.8.0). */
+  supply: Array<string | null>;
   address_count: number[];
   top10: string[];
   top100: string[];
@@ -670,6 +681,11 @@ export interface SearchResult {
   confirmed?: boolean;
   /** Transactions only: the reorged-out block that alone holds it. */
   orphaned_block?: string;
+  /**
+   * Addresses only. False: a valid address of a kind the chain's index cannot
+   * look up, so that it has no history here says nothing. Absent otherwise.
+   */
+  indexed?: false;
   /** Absent means "could not establish", which is not zero. */
   tx_count?: number;
 }
@@ -837,7 +853,10 @@ export interface MwebPegs {
   /** Null while nothing is collected. */
   collected_from: number | null;
   complete_history: boolean;
-  /** Pass as `before` for the next page; null when there is none. */
+  /**
+   * Pass as `before` for the next page; null when there is none. A page ends
+   * with a whole block, so it can hold more than `limit` entries.
+   */
   next_before: number | null;
   pegs: MwebPeg[];
 }
@@ -941,7 +960,10 @@ export interface MasternodeEvent {
 export interface MasternodeEvents {
   chain: string;
   events: MasternodeEvent[];
-  /** Unix time to pass as `before` for the next page; null when there is none. */
+  /**
+   * Unix time to pass as `before` for the next page; null when there is none.
+   * Events of one moment stay together, so a page can hold more than `limit`.
+   */
   next_before: number | null;
 }
 

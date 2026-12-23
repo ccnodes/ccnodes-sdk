@@ -165,13 +165,32 @@ describe.skipIf(!live)("live API", () => {
     // Filtered: the full list is about 1 MB.
     const list = await c.masternodeList("dash", { status: "banned", type: "evo" });
     expect(list.masternodes.length).toBe(list.count);
-    const ev = await c.masternodeEvents("dash", { limit: 3 });
-    expect(ev.events.length).toBeLessThanOrEqual(3);
+    // Pages end with a whole moment, so small ones lose nothing that a big one has.
+    const first = await c.masternodeEvents("dash", { limit: 3 });
+    const second = await c.masternodeEvents("dash", { limit: 3, before: first.next_before! });
+    const small = [...first.events, ...second.events];
+    const big = await c.masternodeEvents("dash", { limit: 200 });
+    const { time } = small.at(-1)!;
+    expect(small).toEqual(big.events.filter((e) => e.time >= time).slice(0, small.length));
+    expect(big.events.filter((e) => e.time >= time)).toHaveLength(small.length);
     const pay = await c.masternodePayments("dash", { limit: 3 });
     expect(pay.payments[0]!.amount_sats).toMatch(decimalString);
     const one = await c.masternode("dash", pay.payments[0]!.protx);
     expect(one.masternode.protx).toBe(pay.payments[0]!.protx);
     expect(typeof one.masternode.in_list).toBe("boolean");
+  }, 60_000);
+
+  it("what we cannot know is said, not left out (API v0.8, v0.9)", async () => {
+    const h = await c.holderCharts("shibacoin", { range: "1y" });
+    expect(h.verified).toHaveLength(h.t.length);
+    h.supply.forEach((supply, i) => expect(supply !== null, `snapshot ${i}`).toBe(h.verified![i] === true));
+
+    const block = await c.block("dogecoin", 600_005); // its miner took 0.0001 of 10,000
+    expect([block.subsidy_str, block.total_fees_str]).toEqual(["1000000000000", "0"]);
+    expect((await c.block("dogecoin", 144_999)).subsidy).toBeUndefined(); // a random reward
+
+    const refused = await c.address("bitcoin", "notanaddress").catch((e) => e);
+    expect([refused.status, refused.reason]).toEqual([400, "invalid-address"]);
   }, 60_000);
 
   it("P2P nodes", async () => {
