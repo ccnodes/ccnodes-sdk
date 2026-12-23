@@ -86,6 +86,18 @@ export interface Page {
 
 /** The first wait before a changed list is read again; it doubles each time. */
 const LIST_RESTART_WAIT_MS = 1000;
+/** For a page of unspent outputs: on an address with millions of them, one was seen to take 54 s. */
+const UTXO_PAGE_TIMEOUT_MS = 120_000;
+/** The longest wait a timer can hold; it fires at once for a longer one. */
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+
+/** How one request differs from the client's own settings. */
+interface SendOptions {
+  timeoutMs?: number;
+  /** Repeat a request that timed out, here or at a gateway. Default true. */
+  retryTimeouts?: boolean;
+  cache?: RequestCache;
+}
 
 type Query = Record<string, string | number | boolean | undefined>;
 
@@ -221,10 +233,28 @@ export class CcnodesClient {
   addressUtxos(chain: string, address: string, o?: RequestOptions): Promise<Utxo[]> {
     return this.get(`/${seg(chain)}/address/${seg(address)}/utxo`, undefined, o);
   }
-  /** One page of unspent outputs, newest first, with the totals of the whole list. */
-  async addressUtxoPage(chain: string, address: string, opts: { after?: string } & RequestOptions = {}): Promise<UtxoPage> {
+  /**
+   * One page of unspent outputs, newest first, with the totals of the whole
+   * list. The server adds those up for every page, which is slow on an address
+   * with very many outputs. So the timeout is `timeoutMs`, by default 120 s or
+   * the client's own if that is longer, and a request that timed out is not
+   * repeated.
+   */
+  async addressUtxoPage(
+    chain: string,
+    address: string,
+    opts: { after?: string; timeoutMs?: number } & RequestOptions = {},
+  ): Promise<UtxoPage> {
+    const timeoutMs = opts.timeoutMs ?? Math.max(this.timeoutMs, UTXO_PAGE_TIMEOUT_MS);
+    if (!(timeoutMs > 0 && timeoutMs <= MAX_TIMEOUT_MS)) {
+      throw new RangeError(`the timeout must be from 1 to ${MAX_TIMEOUT_MS} ms, not ${timeoutMs}`);
+    }
     const path = `/${seg(chain)}/address/${seg(address)}/utxo`;
-    const { text, headers } = await this.send("GET", path, { after: opts.after }, undefined, "text/plain", this.apiKey, opts.signal);
+    const { text, headers } = await this.send("GET", path, { after: opts.after }, undefined, "text/plain", this.apiKey, opts.signal, {
+      timeoutMs,
+      retryTimeouts: false,
+      cache: "no-store", // a cached page would bring back the list as it was before a change
+    });
     const totalCount = headers.get("x-total-count") ?? "";
     const totalValue = headers.get("x-total-value") ?? "";
     if (!/^\d+$/.test(totalCount) || !/^\d+$/.test(totalValue)) {
@@ -246,23 +276,34 @@ export class CcnodesClient {
    * from the start, up to `maxRestarts` times (default 3); after that it throws
    * a `CcnodesIncompleteListError`.
    *
-   * One request per 2,000 outputs. A live answer (`asOfHeight: null`) includes
+   * One request per 2,000 outputs, and all of them must fit between two blocks.
+   * By our estimate that works up to about 50,000 outputs on a chain with a
+   * block per minute, and more on slower chains. An address with millions
+   * cannot be read this way. `addressUtxoPage` tells you the `totalCount`.
+   *
+   * `pageTimeoutMs` is the timeout of each request, as in `addressUtxoPage`.
+   * One that times out ends the read with a `CcnodesNetworkError`.
+   *
+   * A live answer (`asOfHeight: null`) includes
    * unconfirmed outputs; see each one's `status`. Outputs paid to a bare public
    * key instead of an address can be missing from the server's list.
    */
   async allAddressUtxos(
     chain: string,
     address: string,
-    opts: { maxRestarts?: number } & RequestOptions = {},
+    opts: { maxRestarts?: number; pageTimeoutMs?: number } & RequestOptions = {},
   ): Promise<UtxoList> {
     const maxRestarts = opts.maxRestarts ?? 3;
+    if (!Number.isSafeInteger(maxRestarts) || maxRestarts < 0) {
+      throw new RangeError(`maxRestarts must be a whole number from 0, not ${maxRestarts}`);
+    }
     for (let restarts = 0; ; restarts++) {
-      const result = await this.readUtxoPages(chain, address, opts.signal);
+      const result = await this.readUtxoPages(chain, address, opts.pageTimeoutMs, opts.signal);
       if (typeof result !== "string") return result;
       if (restarts >= maxRestarts) {
         throw new CcnodesIncompleteListError(`unspent outputs of ${address} on ${chain}: ${result}`);
       }
-      await sleep(LIST_RESTART_WAIT_MS * 2 ** restarts);
+      await sleep(LIST_RESTART_WAIT_MS * 2 ** restarts, opts.signal);
     }
   }
   /** Rich-list rank and exact balance, where the chain's rich list is built. */
@@ -417,14 +458,19 @@ export class CcnodesClient {
   }
 
   /** All pages of one state of the list, or the reason why they are not that. */
-  private async readUtxoPages(chain: string, address: string, signal?: AbortSignal): Promise<UtxoList | string> {
+  private async readUtxoPages(
+    chain: string,
+    address: string,
+    timeoutMs: number | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<UtxoList | string> {
     const utxos: Utxo[] = [];
     const outpoints = new Set<string>();
     let value = 0n;
     let first: UtxoPage | undefined;
     let after: string | undefined;
     do {
-      const page = await this.addressUtxoPage(chain, address, { after, signal });
+      const page = await this.addressUtxoPage(chain, address, { after, timeoutMs, signal });
       first ??= page;
       if (
         page.asOfHeight !== first.asOfHeight ||
@@ -460,6 +506,7 @@ export class CcnodesClient {
     contentType: string,
     bearer: string | undefined,
     signal: AbortSignal | undefined,
+    { timeoutMs = this.timeoutMs, retryTimeouts = true, cache }: SendOptions = {},
   ): Promise<{ text: string; headers: Headers }> {
     const url = this.baseUrl + path + qs(query);
     const headers: Record<string, string> = { accept: "application/json", "x-ccnodes-client": this.clientId };
@@ -475,16 +522,20 @@ export class CcnodesClient {
       const ac = new AbortController();
       const onAbort = () => ac.abort(signal?.reason);
       signal?.addEventListener("abort", onAbort, { once: true });
-      const timer = setTimeout(() => ac.abort(new Error(`timed out after ${this.timeoutMs}ms`)), this.timeoutMs);
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        ac.abort(new Error(`timed out after ${timeoutMs}ms`));
+      }, timeoutMs);
       let resp: Response;
       try {
         if (signal?.aborted) throw signal.reason ?? new Error("aborted");
-        resp = await this.fetchFn(url, { method, headers, body, signal: ac.signal });
+        resp = await this.fetchFn(url, { method, headers, body, signal: ac.signal, ...(cache && { cache }) });
       } catch (e) {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
         if (signal?.aborted) throw e;
-        if (attempt >= this.maxRetries || !retryableMethod(method, path)) {
+        if (attempt >= this.maxRetries || !retryableMethod(method, path) || (timedOut && !retryTimeouts)) {
           throw new CcnodesNetworkError(`${label}: ${(e as Error)?.message ?? e}`, e);
         }
         await sleep(backoffMs(attempt));
@@ -493,6 +544,9 @@ export class CcnodesClient {
       let text: string;
       try {
         text = await resp.text(); // read on every path: an unread body holds the connection
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        throw new CcnodesNetworkError(`${label}: ${(e as Error)?.message ?? e}`, e);
       } finally {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
@@ -507,7 +561,8 @@ export class CcnodesClient {
       }
       const reason = (parsed as { error?: string } | undefined)?.error ?? `HTTP ${resp.status}`;
       const err = new CcnodesApiError(resp.status, reason, parsed, label);
-      if (attempt >= this.maxRetries || !retryableStatus(method, path, err)) throw err;
+      const gatewayTimedOut = resp.status === 504;
+      if (attempt >= this.maxRetries || !retryableStatus(method, path, err) || (gatewayTimedOut && !retryTimeouts)) throw err;
       await sleep(backoffMs(attempt));
     }
   }
@@ -533,8 +588,20 @@ function backoffMs(attempt: number): number {
   return base + Math.random() * base;
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
+/** Waits, or rejects with the signal's reason as soon as it aborts. */
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal!.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
 }
 
 function seg(s: string): string {

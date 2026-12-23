@@ -40,7 +40,7 @@ export class CcnodesIncompleteListError extends Error {
   readonly name = "CcnodesIncompleteListError";
 }
 
-/** Every attempt failed before any HTTP answer arrived. */
+/** No whole HTTP answer arrived: the connection failed, or the time ran out. */
 export class CcnodesNetworkError extends Error {
   readonly name = "CcnodesNetworkError";
   constructor(message: string, readonly cause?: unknown) {

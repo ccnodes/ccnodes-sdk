@@ -39,9 +39,10 @@ export function toBigInt(v: Sats | bigint | null | undefined): bigint | null {
  * The string wins. Without one, the number counts only when it is a safe
  * integer. An unknown amount (absent or null) throws too: it is not 0.
  */
-export function exactAmount(amount: Sats | null | undefined, exactString?: string | null): bigint {
+export function exactAmount(amount: Sats | bigint | null | undefined, exactString?: string | null): bigint {
   const source = exactString ?? amount;
   if (source === null || source === undefined) throw new TypeError("the amount is unknown");
+  if (typeof source === "bigint") return source;
   if (typeof source === "string" ? /^-?\d+$/.test(source) : Number.isSafeInteger(source)) return BigInt(source);
   throw new TypeError(`not an exact amount: "${source}"`);
 }

@@ -10,12 +10,12 @@ export type Handler = (req: { url: string; method: string; headers: Record<strin
 
 /** Handlers may be functions or fixed responses; a single one answers every call. */
 export function mockFetch(handlers: Array<Handler | Fixed> | Handler | Fixed) {
-  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: string }> = [];
+  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: string; cache?: RequestCache }> = [];
   let i = 0;
   const fn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries((init?.headers as Record<string, string>) ?? {})) headers[k.toLowerCase()] = v;
-    const req = { url: String(input), method: init?.method ?? "GET", headers, body: init?.body as string | undefined };
+    const req = { url: String(input), method: init?.method ?? "GET", headers, body: init?.body as string | undefined, cache: init?.cache };
     calls.push(req);
     const h = Array.isArray(handlers) ? handlers[Math.min(i++, handlers.length - 1)]! : handlers;
     const r = typeof h === "function" ? await h(req) : h;
@@ -44,16 +44,16 @@ export async function fakeUtxoServer(outputs: FakeOutput[], pageSize: number) {
     /** Every `after` received; null for a first page. */
     requests: [] as Array<string | null>,
     /** Runs before a request is answered, with the number of requests so far. */
-    beforeAnswer: (_requestCount: number): void => {},
+    beforeAnswer: (_requestCount: number): void | Promise<void> => {},
     /** Changes the headers of an answer. */
     editHeaders: (headers: Record<string, string>): Record<string, string> => headers,
     /** Set to answer something else; return true once done. */
     override: (_after: string | null, _res: ServerResponse): boolean => false,
   };
-  const server = createServer((req, res) => {
+  const server = createServer(async (req, res) => {
     const after = new URL(req.url!, "http://localhost").searchParams.get("after");
     state.requests.push(after);
-    state.beforeAnswer(state.requests.length);
+    await state.beforeAnswer(state.requests.length);
     if (state.override(after, res)) return;
     const newestFirst = [...state.outputs].sort((a, b) => b.height - a.height || (a.txid < b.txid ? -1 : a.txid > b.txid ? 1 : a.vout - b.vout));
     const isAfter = (o: FakeOutput) => {

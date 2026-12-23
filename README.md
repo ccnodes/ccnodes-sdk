@@ -76,6 +76,12 @@ while it is read, the client starts again (`maxRestarts`, default 3), then gives
 `CcnodesIncompleteListError`. `asOfHeight` is the block the list is true at, or `null` for a
 live one, which includes unconfirmed outputs.
 
+All pages must be read between two blocks. By our estimate that works up to about 50,000
+outputs on a chain with a block per minute, and more on slower chains. An address with
+millions can't be read this way: a single page can take a minute. Each request may take
+120 s (`pageTimeoutMs`), and one that times out isn't repeated. To see the size first, read
+`totalCount` from `addressUtxoPage`.
+
 `addressUtxos` returns only the first 2,000, without saying so.
 
 ## Page through an address's history
@@ -114,12 +120,13 @@ The API prefers "we don't know" to a plausible wrong number, and the types say s
   if (available === false) throw new Error("balance unknown");
   const balance = exactAmount(s.funded_txo_sum, s.funded_txo_sum_str) - exactAmount(s.spent_txo_sum, s.spent_txo_sum_str);
   ```
-- **`size`, `weight`, `vsize` absent**: the node didn't supply them. On Dash, Ycash and Zcash
-  a `weight` of 0 means the same.
+- **`size`, `weight`, `vsize` absent**: the node didn't supply them.
 - **`status.orphaned_block`**: a reorg removed the only block that holds this transaction. It
   is neither confirmed nor waiting in the mempool.
 - **`fee` absent** means it couldn't be stated exactly. It is never estimated. On shielded
   chains it includes the pool terms, so it's correct where `inputs − outputs` isn't.
+- **A coinbase** is a transaction with `vin[0].is_coinbase`. Don't go by a missing `fee` or
+  `txid`: some chains' block lists send `fee: 0` and a `txid` of 64 zeros.
 - **`market.stale`**: the price feed hasn't updated for a while. The price shown is the last
   real one; show its age (`market.age_secs`). `market: null` means no market we can quote,
   never a price of zero.

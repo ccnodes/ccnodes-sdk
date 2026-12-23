@@ -2,7 +2,7 @@
 
 ## 0.2.0 — unreleased
 
-For API v0.5.
+For API v0.6.
 
 ### Check your code: fields that can be missing or null
 
@@ -13,8 +13,11 @@ null, so TypeScript now asks you to check. Missing means unknown, never 0.
   derive `vsize` from `weight / 4` was wrong and is gone.
 - `Block`: `weight` can be absent; `previousblockhash` is null on a chain's
   first block.
-- On Dash, Ycash and Zcash the `weight` of blocks and transactions is unknown.
-  API v0.5 sends 0 there; a later version will leave it out.
+- On Dash, Ycash and Zcash the `weight` of blocks and transactions is unknown:
+  absent since API v0.6.0; 0 before that.
+- A coinbase does not always lack `txid`, `vout` and `fee`, as the types said:
+  in the block lists of some chains they are 64 zeros, 4294967295 and 0. Use
+  `is_coinbase`.
 - `RichList`: `height` and `updated_at` can be null. They now describe the
   ranking itself.
 - `BalanceHistory`: `points` and `decimals` are absent when `available` is
@@ -38,7 +41,8 @@ sends them.
 - `allAddressUtxos`: every unspent output of an address, checked against the
   server's count and value, or a `CcnodesIncompleteListError`; never a partial
   list. `addressUtxoPage` reads one page. `addressUtxos` still returns only the
-  first 2,000.
+  first 2,000. Pages have a timeout of their own (120 s) and are not requested
+  again after one. Not for addresses with very many outputs: see the README.
 - `addressTxs` takes `after`, to page through confirmed history.
 - Exact decimal strings: `value_str`, `fee_str`, `total_out_str`,
   `total_fees_str`, `subsidy_str`, `total_fee_str`, `funded_txo_sum_str` and

@@ -59,6 +59,11 @@ describe("exactAmount", () => {
     expect(exactAmount("19858439000000000000")).toBe(19858439000000000000n);
   });
 
+  it("takes a bigint as it is, as toBigInt does", () => {
+    expect(exactAmount(19858439000000000000n)).toBe(19858439000000000000n);
+    expect(exactAmount(0n)).toBe(0n);
+  });
+
   it("throws on an unknown amount, never 0", () => {
     expect(() => exactAmount(undefined)).toThrow(TypeError);
     expect(() => exactAmount(null, null)).toThrow(TypeError);

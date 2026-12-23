@@ -129,7 +129,7 @@ export interface Block {
   size: number;
   /**
    * Absent when unknown. On Dash, Ycash and Zcash, whose nodes state no weight,
-   * API v0.5 still sends 0: read that as unknown too.
+   * absent since API v0.6.0; 0 before that.
    */
   weight?: number;
   tx_count: number;
@@ -178,8 +178,13 @@ export interface TxOut {
 }
 
 export interface TxIn {
+  /** The one sure sign of a coinbase; `txid`, `vout` and the fee are not. */
   is_coinbase: boolean;
-  /** Absent on coinbase inputs. */
+  /**
+   * The output this input spends. A coinbase spends none: `txid` and `vout` are
+   * then absent, or, in the block lists of some chains (seen on Dogecoin and
+   * Soqucoin), 64 zeros and 4294967295.
+   */
   txid?: string;
   vout?: number;
   sequence: number;
@@ -248,16 +253,19 @@ export interface Transaction {
   /** `size`, `weight` and `vsize` are as the chain's node counts them, and absent when unknown. */
   size?: number;
   /**
-   * On Dash, Ycash and Zcash, whose nodes state no weight, API v0.5 still sends
-   * 0: read that as unknown too.
+   * On Dash, Ycash and Zcash, whose nodes state no weight, absent since API
+   * v0.6.0; 0 before that.
    */
   weight?: number;
   /** Do not derive it from `weight`, or the other way round. */
   vsize?: number;
   /**
-   * Absent when it cannot be stated exactly (an unresolved input, or a
-   * coinbase). Never estimated. On shielded chains it includes the pool terms,
-   * so it is correct where plain `inputs - outputs` would not be.
+   * Absent when it cannot be stated exactly, because an input is unresolved.
+   * Never estimated. On shielded chains it includes the pool terms, so it is
+   * correct where plain `inputs - outputs` would not be.
+   *
+   * A coinbase pays no fee: absent, or 0 (and `fee_str` "0") in the block lists
+   * of some chains. Recognise one by `is_coinbase` of its input.
    */
   fee?: Sats;
   fee_str?: string;

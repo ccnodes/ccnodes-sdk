@@ -15,6 +15,7 @@ const block = await cc.block("litecoin", tip.height - 1);
 const txs = await cc.blockTxs("litecoin", block.id, { limit: 5 });
 console.log(`\nlitecoin block ${block.height}: ${block.tx_count} txs`);
 for (const t of txs) {
-  const fee = t.fee === undefined ? "coinbase" : `${formatUnits(t.fee, 8)} LTC fee`;
+  const isCoinbase = t.vin.some((input) => input.is_coinbase);
+  const fee = isCoinbase ? "coinbase" : t.fee === undefined ? "fee unknown" : `${formatUnits(t.fee, 8)} LTC fee`;
   console.log(`  ${t.txid.slice(0, 16)}…  ${fee}`);
 }
