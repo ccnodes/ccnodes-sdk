@@ -2,7 +2,7 @@
 
 ## 0.2.0 — unreleased
 
-For API v0.6.
+For API v0.9.
 
 ### Check your code: fields that can be missing or null
 
@@ -27,6 +27,8 @@ null, so TypeScript now asks you to check. Missing means unknown, never 0.
   `supply` is null, not absent, when there is none.
 - `Chain.params`, `ChainParams.wif_prefix`, `ShieldedPool.chain_value` and
   `value_delta`, and `MwebBlockSummary.peg_out_amount` can be absent.
+- `HolderCharts.supply` has null for a snapshot without a passed check against
+  the node (`verified`).
 - `HolderCharts.since`, `MiningPools.collected_since`, `collected_from` of
   `MwebPegs` and `MwebSupply`, `MasternodeSummary.payments_collected_from` and
   `Masternode.registered_height` can be null.
@@ -50,6 +52,8 @@ sends them.
 - `AddressStats.unmeasured`, `orphaned_block` on a transaction's status and on
   search results, `AddressRank.height`, and `Block.in_best_chain`, `miner` and
   `subsidy`.
+- `CcnodesApiError.reason`, the server's word for what went wrong, and
+  `SearchResult.indexed`.
 - `supplyBreakdown`, the API's new name for `valuePoolCharts`, which stays as a
   deprecated alias.
 - Types for `Transaction.mweb` and `Transaction.shielded`, the fields of a

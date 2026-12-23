@@ -86,6 +86,16 @@ describe("CcnodesClient", () => {
     expect(m.calls).toHaveLength(1);
   });
 
+  it("gives the server's word for what went wrong, where there is one", async () => {
+    const reasonOf = async (body: unknown) => {
+      const m = mockFetch({ status: 422, body });
+      return (await new CcnodesClient({ baseUrl: base, fetch: m.fn }).address("dash", "dash1x").catch((e) => e)).reason;
+    };
+    expect(await reasonOf({ error: "no", reason: "address-not-indexed" })).toBe("address-not-indexed");
+    expect(await reasonOf({ error: "no" })).toBeUndefined();
+    expect(await reasonOf({ error: "no", reason: 7 })).toBeUndefined();
+  });
+
   it("surfaces a 400 immediately with the server's reason", async () => {
     const m = mockFetch({ status: 400, body: { error: "min relay fee not met" } });
     const err = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).broadcast("bitcoin", "00ff").catch((e) => e);

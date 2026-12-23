@@ -23,6 +23,17 @@ export class CcnodesApiError extends Error {
     return this.status === 503 && (this.body as { state?: string } | undefined)?.state === "building";
   }
 
+  /**
+   * The server's word for what went wrong, where it has one. For an address:
+   * `invalid-address`, `address-not-indexed` (valid, but of a kind the index
+   * cannot look up), `too-costly` (too much history) or `index-slow` (try again).
+   * New ones can appear.
+   */
+  get reason(): string | undefined {
+    const reason = (this.body as { reason?: unknown } | null | undefined)?.reason;
+    return typeof reason === "string" ? reason : undefined;
+  }
+
   get isRateLimited(): boolean {
     return this.status === 429;
   }
