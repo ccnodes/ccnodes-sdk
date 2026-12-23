@@ -1,7 +1,7 @@
 {
   "_generated": "by scripts/snapshot-openapi-paths.mjs; do not edit by hand",
   "source": "https://ccnodes.net/explorer/v1/openapi.json",
-  "date": "2026-11-12",
+  "date": "2026-12-23",
   "operations": [
     "GET /account/usage",
     "GET /chains",
@@ -31,7 +31,7 @@
     "GET /{chain}/charts",
     "GET /{chain}/charts/holders",
     "GET /{chain}/charts/market",
-    "GET /{chain}/charts/value-pools",
+    "GET /{chain}/charts/supply-breakdown",
     "GET /{chain}/fees/recommended",
     "GET /{chain}/masternode/{protx}",
     "GET /{chain}/masternodes",

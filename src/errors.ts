@@ -32,7 +32,15 @@ export class CcnodesApiError extends Error {
   }
 }
 
-/** Every attempt failed before any HTTP answer arrived. */
+/**
+ * A list could not be read as a whole: it kept changing, or the server's own
+ * totals say that something is missing. No partial list is returned.
+ */
+export class CcnodesIncompleteListError extends Error {
+  readonly name = "CcnodesIncompleteListError";
+}
+
+/** No whole HTTP answer arrived: the connection failed, or the time ran out. */
 export class CcnodesNetworkError extends Error {
   readonly name = "CcnodesNetworkError";
   constructor(message: string, readonly cause?: unknown) {
