@@ -1,7 +1,57 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — unreleased
 
+For API v0.5.
+
+### Check your code: fields that can be missing or null
+
+These types said that a value is always there. The API can leave it out or send
+null, so TypeScript now asks you to check. Missing means unknown, never 0.
+
+- `Transaction`: `size`, `weight` and `vsize` can be absent. The advice to
+  derive `vsize` from `weight / 4` was wrong and is gone.
+- `Block`: `weight` can be absent; `previousblockhash` is null on a chain's
+  first block.
+- On Dash, Ycash and Zcash the `weight` of blocks and transactions is unknown.
+  API v0.5 sends 0 there; a later version will leave it out.
+- `RichList`: `height` and `updated_at` can be null. They now describe the
+  ranking itself.
+- `BalanceHistory`: `points` and `decimals` are absent when `available` is
+  false, and `tx_count` can be null. `BalancePoint`: `txid` is absent in a
+  stored history; `h` and `t` are null while unconfirmed.
+- `ChainStats` and `OverviewChain`: every measured figure can be null, and
+  `supply` is null, not absent, when there is none.
+- `Chain.params`, `ChainParams.wif_prefix`, `ShieldedPool.chain_value` and
+  `value_delta`, and `MwebBlockSummary.peg_out_amount` can be absent.
+- `HolderCharts.since`, `MiningPools.collected_since`, `collected_from` of
+  `MwebPegs` and `MwebSupply`, `MasternodeSummary.payments_collected_from` and
+  `Masternode.registered_height` can be null.
+
+If you build these objects yourself, in test data for example, the new `_str`
+fields, and `price_30d` of the overview, are required where the API always
+sends them.
+
+### Added
+
+- `exactAmount(number, string)`: an amount as an exact bigint, or an error.
+- `allAddressUtxos`: every unspent output of an address, checked against the
+  server's count and value, or a `CcnodesIncompleteListError`; never a partial
+  list. `addressUtxoPage` reads one page. `addressUtxos` still returns only the
+  first 2,000.
+- `addressTxs` takes `after`, to page through confirmed history.
+- Exact decimal strings: `value_str`, `fee_str`, `total_out_str`,
+  `total_fees_str`, `subsidy_str`, `total_fee_str`, `funded_txo_sum_str` and
+  `spent_txo_sum_str`.
+- `AddressStats.unmeasured`, `orphaned_block` on a transaction's status and on
+  search results, `AddressRank.height`, and `Block.in_best_chain`, `miner` and
+  `subsidy`.
+- `supplyBreakdown`, the API's new name for `valuePoolCharts`, which stays as a
+  deprecated alias.
+- Types for `Transaction.mweb` and `Transaction.shielded`, the fields of a
+  stored balance history, `Chain.value_pools`, `price_30d` in the overview and
+  `SearchResponse.note`.
+- The bundled chain list has Soqucoin.
 - Chain-data endpoints: `pools`, `valuePoolCharts`, `mweb`, `mwebPegs`,
   `mwebSupply`, `masternodes`, `masternodeList`, `masternodeEvents`,
   `masternodePayments`, `masternode`, `p2pNodes`, `p2pNodeList`, `addnodes`

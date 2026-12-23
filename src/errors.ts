@@ -32,6 +32,14 @@ export class CcnodesApiError extends Error {
   }
 }
 
+/**
+ * A list could not be read as a whole: it kept changing, or the server's own
+ * totals say that something is missing. No partial list is returned.
+ */
+export class CcnodesIncompleteListError extends Error {
+  readonly name = "CcnodesIncompleteListError";
+}
+
 /** Every attempt failed before any HTTP answer arrived. */
 export class CcnodesNetworkError extends Error {
   readonly name = "CcnodesNetworkError";

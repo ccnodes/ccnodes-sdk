@@ -3,7 +3,7 @@
  * anonymous quota and depends on the network.
  */
 import { describe, expect, it } from "vitest";
-import { CcnodesApiError, CcnodesClient, toBigInt } from "../src/index.js";
+import { CcnodesApiError, CcnodesClient, exactAmount, toBigInt } from "../src/index.js";
 import { operationsOf, uncovered } from "./coverage.js";
 
 const live = process.env.CCNODES_LIVE === "1";
@@ -14,7 +14,7 @@ describe.skipIf(!live)("live API", () => {
   it("fleet-wide endpoints", async () => {
     const chains = await c.listChains();
     expect(chains.length).toBeGreaterThan(5);
-    for (const ch of chains) expect(ch.params.pubkey_prefix_hex).toMatch(/^[0-9a-f]{2,4}$/);
+    for (const ch of chains) expect(ch.params!.pubkey_prefix_hex).toMatch(/^[0-9a-f]{2,4}$/);
     const ov = await c.overview();
     expect(ov.chains[0]!.tip_time).toBeGreaterThan(1.7e9);
     const s = await c.search("1");
@@ -37,7 +37,10 @@ describe.skipIf(!live)("live API", () => {
       if (spend) {
         expect(spend.fee).toBeDefined(); // #139: block txs carry fees on every chain
         const single = await c.tx(chain, spend.txid);
-        expect(toBigInt(single.fee)).toBe(toBigInt(spend.fee));
+        // With many inputs the block's list can resolve them all where `tx` does
+        // not. The fee is then unknown there, never a different one.
+        const unresolved = [...single.vin, ...(single.pqvin ?? [])].some((v) => !v.prevout);
+        expect(toBigInt(single.fee)).toBe(unresolved ? null : toBigInt(spend.fee));
         expect((await c.txHex(chain, spend.txid)).length).toBeGreaterThan(100);
         const addr = spend.vout.find((o) => o.scriptpubkey_address)?.scriptpubkey_address;
         // The history endpoints cost the server work proportional to the
@@ -85,6 +88,41 @@ describe.skipIf(!live)("live API", () => {
     else expect(Number.isSafeInteger(funded)).toBe(true);
   }, 60_000);
 
+  it("sends an exact string beside a large amount", async () => {
+    const tx = await c.tx("trumpow", "45e7a29e9a61701afa566ef7cd83412b4bfbb7dc72b3d192ec5a19c2e98fe638");
+    expect(tx.vout[0]!.value_str).toBe("534940497967106400");
+    expect(exactAmount(tx.vout[0]!.value, tx.vout[0]!.value_str)).toBe(534940497967106400n);
+  }, 30_000);
+
+  it("reads every unspent output of an address with several pages", async () => {
+    const ranking = await c.richList("trumpow", { limit: 100 });
+    const holder = ranking.entries.find((e) => e.utxo_count > 2500 && e.utxo_count < 20_000);
+    expect(holder).toBeDefined();
+    const list = await c.allAddressUtxos("trumpow", holder!.address);
+    expect(list.utxos.length).toBe(list.totalCount);
+    expect(list.totalCount).toBeGreaterThan(2000);
+    expect(list.asOfHeight).toBeGreaterThan(0);
+  }, 120_000);
+
+  it("pages an address's history from the last txid", async () => {
+    const holder = (await c.richList("trumpow", { limit: 1 })).entries[0]!;
+    const newest = await c.addressTxs("trumpow", holder.address, { after: "" });
+    expect(newest.length).toBeGreaterThanOrEqual(25);
+    const older = await c.addressTxs("trumpow", holder.address, { after: newest.at(-1)!.txid });
+    const seen = new Set(newest.map((t) => t.txid));
+    expect(older.length > 0 && older.every((t) => !seen.has(t.txid))).toBe(true);
+  }, 30_000);
+
+  it("names the reorged-out block of an orphaned transaction", async () => {
+    const txid = "50dedf0d78d2dbd2ff838a80c2c5e54bed20285257b4d438bff7d6c1b1ce6120";
+    const { status } = await c.tx("shibacoin", txid);
+    expect(status.confirmed).toBe(false);
+    const block = await c.block("shibacoin", status.orphaned_block!);
+    expect(block.in_best_chain).toBe(false);
+    const hit = (await c.search(txid)).results.find((r) => r.chain === "shibacoin");
+    expect(hit!.orphaned_block).toBe(status.orphaned_block);
+  }, 30_000);
+
   it("every data operation in the live spec has an SDK method", async () => {
     // Drift check: a new server endpoint fails here until the SDK covers it
     // (or lists it in NOT_IN_SDK). Refresh the offline copy with
@@ -98,14 +136,14 @@ describe.skipIf(!live)("live API", () => {
     expect(typeof p.complete).toBe("boolean");
     expect(p.identified + p.unidentified.blocks).toBe(p.blocks);
     for (const chain of ["zcash", "ycash", "litecoin", "junkcoin", "dash"]) {
-      const v = await c.valuePoolCharts(chain, { range: "7d" });
+      const v = await c.supplyBreakdown(chain, { range: "7d" });
       expect(v.pools.length).toBeGreaterThan(0);
       for (const pool of v.pools) {
         expect(v.series[pool]!.length).toBe(v.t.length);
         for (const x of v.series[pool]!) if (x !== null) expect(x).toMatch(decimalString);
       }
     }
-    const missing = await c.valuePoolCharts("bitcoin").catch((e) => e);
+    const missing = await c.supplyBreakdown("bitcoin").catch((e) => e);
     expect((missing as CcnodesApiError).status).toBe(404);
   }, 60_000);
 

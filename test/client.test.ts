@@ -43,6 +43,27 @@ describe("CcnodesClient", () => {
     expect(m.calls[1]!.url).toBe(`${base}/dogecoin/block/ab/txs?limit=50&offset=25`);
   });
 
+  it("pages an address's history, and tells the newest confirmed page from the default one", async () => {
+    const m = mockFetch({ body: [] });
+    const c = new CcnodesClient({ baseUrl: base, fetch: m.fn });
+    const txid = "cd".repeat(32);
+    await c.addressTxs("dogecoin", "addr1");
+    await c.addressTxs("dogecoin", "addr1", { after: "" });
+    await c.addressTxs("dogecoin", "addr1", { after: txid });
+    expect(m.calls.map((x) => x.url.slice(base.length))).toEqual([
+      "/dogecoin/address/addr1/txs",
+      "/dogecoin/address/addr1/txs?after=",
+      `/dogecoin/address/addr1/txs?after=${txid}`,
+    ]);
+  });
+
+  it("leaves a field the API did not send absent", async () => {
+    const m = mockFetch({ body: { txid: "t", version: 1, locktime: 0, vin: [], vout: [], status: { confirmed: false, orphaned_block: "ab" } } });
+    const tx = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).tx("dash", "t");
+    expect([tx.size, tx.weight, tx.vsize, tx.fee, tx.fee_str]).toEqual(Array(5).fill(undefined));
+    expect(tx.status.orphaned_block).toBe("ab");
+  });
+
   it("parses amounts losslessly", async () => {
     const m = mockFetch({ text: '{"address":"x","chain_stats":{"funded_txo_sum":15876050744101344598}}' });
     const s = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).address("trumpow", "x");
@@ -94,8 +115,9 @@ describe("CcnodesClient", () => {
     const c = new CcnodesClient({ baseUrl: base, fetch: m.fn });
     const protx = "ab".repeat(32);
     await c.pools("bitcoin", { range: "7d" });
-    await c.valuePoolCharts("zcash", { range: "all" });
-    await c.valuePoolCharts("dash");
+    await c.supplyBreakdown("zcash", { range: "all" });
+    await c.supplyBreakdown("dash");
+    await c.valuePoolCharts("dash", { range: "7d" }); // the old name of the same data
     await c.mweb("litecoin");
     await c.mwebPegs("litecoin", { direction: "out", limit: 200, before: 3211601 });
     await c.mwebSupply("litecoin", { range: "1y" });
@@ -109,8 +131,9 @@ describe("CcnodesClient", () => {
     await c.addnodes("dogecoin", { limit: 3 });
     expect(m.calls.map((x) => x.url.slice(base.length))).toEqual([
       "/bitcoin/pools?range=7d",
-      "/zcash/charts/value-pools?range=all",
-      "/dash/charts/value-pools",
+      "/zcash/charts/supply-breakdown?range=all",
+      "/dash/charts/supply-breakdown",
+      "/dash/charts/supply-breakdown?range=7d",
       "/litecoin/mweb",
       "/litecoin/mweb/pegs?direction=out&limit=200&before=3211601",
       "/litecoin/mweb/supply?range=1y",
@@ -136,7 +159,7 @@ describe("CcnodesClient", () => {
     const m = mockFetch({
       text: '{"pools":["orchard"],"latest":{"height":1,"time":2,"pools":{"orchard":"32096996990608"}},"t":[1,2],"series":{"orchard":[null,"32096996990608"]}}',
     });
-    const v = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).valuePoolCharts("zcash");
+    const v = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).supplyBreakdown("zcash");
     expect(v.latest.pools.orchard).toBe("32096996990608");
     expect(v.series.orchard).toEqual([null, "32096996990608"]);
   });

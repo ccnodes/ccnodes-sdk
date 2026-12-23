@@ -3,12 +3,15 @@
  *
  * Hand-written for 0.x from captured live responses on bitcoin, litecoin,
  * dogecoin and ycash. They will be generated from the server's OpenAPI schemas
- * once those are filled in; until then, a field marked optional here is one we
- * have seen absent on at least one chain, not a guess.
+ * once those are filled in; until then, a field marked optional or null here is
+ * one the server really can leave out or send as null, not a guess. Either way
+ * the value is unknown (or does not apply), never zero.
  *
  * Amounts are integer base units (satoshis, or the chain's equivalent). Fields
  * typed `Sats` are numbers whenever the value is exact as a JS number, and
- * decimal strings when it is not; see `toBigInt` in json.ts. Fields the server
+ * decimal strings when it is not. Most have a `_str` twin: the same amount as an
+ * exact decimal string, absent (or null) when the amount is. `exactAmount` in
+ * json.ts takes the two. Fields the server
  * already sends as strings (rich-list balances, supplies, market caps) are
  * typed `string` and are always decimal integers or decimals.
  */
@@ -24,7 +27,7 @@ export interface ChainParams {
   pubkey_prefix_hex: string;
   script_prefix?: number;
   script_prefix_hex: string;
-  wif_prefix: number;
+  wif_prefix?: number;
   bech32_hrp?: string;
   /** Relay floor in base units per 1000 vbytes. */
   min_relay_sat_kvb: number;
@@ -47,8 +50,12 @@ export interface Chain {
   /** `"utxo"` for every chain served today. */
   model: string;
   segwit: boolean;
-  params: ChainParams;
+  /** Absent when the server has none configured for the chain. Every chain served today has them. */
+  params?: ChainParams;
+  /** Absent when the node is offline. */
   status?: ChainStatusSummary;
+  /** Where the chain's `supplyBreakdown` comes from; absent on chains that have none. */
+  value_pools?: string;
 }
 
 // ---- blocks -------------------------------------------------------------------
@@ -69,7 +76,7 @@ export interface MwebBlockSummary {
   num_outputs: number;
   peg_in_count: number;
   peg_out_count: number;
-  peg_out_amount: Sats;
+  peg_out_amount?: Sats;
   txo_set_size: number;
   mweb_amount?: Sats;
   amount_change?: Sats;
@@ -77,8 +84,19 @@ export interface MwebBlockSummary {
 
 export interface ShieldedPool {
   name: string;
-  chain_value: Sats;
-  value_delta: Sats;
+  /** Both are absent when the node does not track the pool: unknown, not an empty pool. */
+  chain_value?: Sats;
+  value_delta?: Sats;
+}
+
+/** Who mined a block. */
+export interface BlockMiner {
+  /** Display name, e.g. `F2Pool`. */
+  pool: string;
+  /** Stable id, e.g. `f2pool`. */
+  slug: string;
+  /** How it was identified: `address` or `tag`. */
+  method: string;
 }
 
 /** Zcash-family chains only. */
@@ -100,7 +118,8 @@ export interface Block {
   timestamp: number;
   /** Null on chains whose daemon does not report it. */
   mediantime: number | null;
-  previousblockhash: string;
+  /** Null on the first block of a chain. */
+  previousblockhash: string | null;
   merkle_root: string;
   bits: number;
   difficulty: number;
@@ -108,10 +127,23 @@ export interface Block {
   nonce?: number;
   nonce_hex?: string;
   size: number;
-  weight: number;
+  /**
+   * Absent when unknown. On Dash, Ycash and Zcash, whose nodes state no weight,
+   * API v0.5 still sends 0: read that as unknown too.
+   */
+  weight?: number;
   tx_count: number;
+  /** Value of all outputs. Absent in most lists of recent blocks (`blocks`). */
   total_out?: Sats;
+  total_out_str?: string;
   total_fees?: Sats;
+  total_fees_str?: string;
+  subsidy?: Sats;
+  subsidy_str?: string;
+  /** Absent when the block's miner was not identified. */
+  miner?: BlockMiner;
+  /** `false` on a block that was reorged off the main chain. Absent otherwise (i.e. true). */
+  in_best_chain?: boolean;
   mweb?: MwebBlockSummary;
   shielded?: ShieldedBlockSummary;
 }
@@ -129,10 +161,16 @@ export interface TxStatus {
   block_height?: number;
   block_hash?: string;
   block_time?: number;
+  /**
+   * The reorged-out block that alone holds this transaction. It is then neither
+   * confirmed nor waiting in the mempool.
+   */
+  orphaned_block?: string;
 }
 
 export interface TxOut {
   value: Sats;
+  value_str: string;
   scriptpubkey: string;
   scriptpubkey_type?: string;
   /** Absent for outputs with no standard address (OP_RETURN, bare multisig…). */
@@ -156,6 +194,7 @@ export interface PqTxOut {
   /** Position across `vout` and `pqvout` together. */
   n: number;
   value: Sats;
+  value_str: string;
   parameter_set: string;
   format: number;
   scheme: number;
@@ -172,20 +211,56 @@ export interface PqTxIn {
   prevout?: PqTxOut;
 }
 
+/** Litecoin only: the HogEx, and transactions that touch MWEB. */
+export interface MwebTxSummary {
+  /** The per-block transaction that anchors the extension block. */
+  is_hogex: boolean;
+  num_kernels?: number;
+  num_inputs?: number;
+  num_outputs?: number;
+  /** Absent when there are none. */
+  peg_outs?: Array<{ address?: string; amount: Sats; scriptpubkey: string }>;
+  [k: string]: unknown;
+}
+
+/** Zcash-family chains only. The balances are signed: positive means OUT of the pool. */
+export interface ShieldedTxSummary {
+  sapling_spends: number;
+  sapling_outputs: number;
+  joinsplits: number;
+  orchard_actions: number;
+  ironwood_actions: number;
+  /** Sapling's. */
+  value_balance: Sats;
+  orchard_value_balance: Sats;
+  ironwood_value_balance: Sats;
+  /** Sprout: value moved into the pool. */
+  vpub_old: Sats;
+  /** Sprout: value moved out of the pool. */
+  vpub_new: Sats;
+  [k: string]: unknown;
+}
+
 export interface Transaction {
   txid: string;
   version: number;
   locktime: number;
-  size: number;
-  weight: number;
-  /** May be 0 on chains whose daemon reports no witness data; derive from `weight / 4`. */
-  vsize: number;
+  /** `size`, `weight` and `vsize` are as the chain's node counts them, and absent when unknown. */
+  size?: number;
+  /**
+   * On Dash, Ycash and Zcash, whose nodes state no weight, API v0.5 still sends
+   * 0: read that as unknown too.
+   */
+  weight?: number;
+  /** Do not derive it from `weight`, or the other way round. */
+  vsize?: number;
   /**
    * Absent when it cannot be stated exactly (an unresolved input, or a
    * coinbase). Never estimated. On shielded chains it includes the pool terms,
    * so it is correct where plain `inputs - outputs` would not be.
    */
   fee?: Sats;
+  fee_str?: string;
   vin: TxIn[];
   vout: TxOut[];
   /** Zcash post-quantum inputs. Absent when there are none. */
@@ -195,8 +270,8 @@ export interface Transaction {
   /** Value a Zcash transaction removes from circulation (ZIP 233). */
   zip233_amount?: Sats;
   status: TxStatus;
-  mweb?: Record<string, unknown>;
-  shielded?: Record<string, unknown>;
+  mweb?: MwebTxSummary;
+  shielded?: ShieldedTxSummary;
 }
 
 export interface BroadcastResult {
@@ -210,8 +285,10 @@ export interface BroadcastResult {
 export interface ScriptStats {
   funded_txo_count: number;
   funded_txo_sum: Sats;
+  funded_txo_sum_str: string;
   spent_txo_count: number;
   spent_txo_sum: Sats;
+  spent_txo_sum_str: string;
   tx_count: number;
 }
 
@@ -225,42 +302,95 @@ export interface AddressStats {
    * zero — they mean "unknown". Omitted (i.e. true) otherwise.
    */
   available?: boolean;
+  /**
+   * Names of the `ScriptStats` fields this chain's index cannot measure, in both
+   * blocks. Ignore their values, which are placeholders and not always 0. Funded
+   * minus spent is still the exact balance. Absent when everything is measured.
+   *
+   * Bitcoin and Litecoin: both sums and both output counts. Dash, Ycash and
+   * Zcash: both output counts.
+   */
+  unmeasured?: string[];
 }
 
 export interface Utxo {
   txid: string;
   vout: number;
   value: Sats;
+  value_str: string;
   status: TxStatus;
 }
 
+/** Every unspent output of an address (`allAddressUtxos`). */
+export interface UtxoList {
+  utxos: Utxo[];
+  /** How many outputs the WHOLE list has. */
+  totalCount: number;
+  /** Their sum, decimal string in base units. */
+  totalValue: string;
+  /** The block the list is true at. Null when it is live, unconfirmed outputs included. */
+  asOfHeight: number | null;
+}
+
+/** One page of it (`addressUtxoPage`): `utxos` is the page, the totals are of the whole list. */
+export interface UtxoPage extends UtxoList {
+  /** Pass as `after` for the next page; null when there is none. */
+  nextAfter: string | null;
+}
+
 export interface BalancePoint {
-  txid: string;
-  /** Block height. */
-  h: number;
-  /** Block time. */
-  t: number;
-  /** Running balance after this transaction, decimal string in base units. */
+  /** Absent in a stored history (`source: "stored"`), where a point is a block. */
+  txid?: string;
+  /** Block height. Null while unconfirmed. */
+  h: number | null;
+  /** Block time. Null while unconfirmed. */
+  t: number | null;
+  /** Running balance after this transaction (or block), decimal string in base units. */
   balance: string;
+  /** Stored history: transactions in the block, and the change it made (signed decimal string). */
+  txs?: number;
+  delta?: string;
 }
 
 export interface BalanceHistory {
   address: string;
-  decimals: number;
+  /** Absent when `available` is false. */
+  decimals?: number;
   /**
    * False when the curve was not drawn: `reason` says why (`too-large` for an
-   * address past the server's history cap). Never a partial curve.
+   * address past the server's history cap, `timeout`, or `inconsistent`). Never a
+   * partial curve.
    */
   available: boolean;
   reason?: string;
   note?: string;
-  tx_count?: number;
+  /** Null when the index would not say. */
+  tx_count?: number | null;
   max_txs?: number;
   /** The final balance was cross-checked against the address's live UTXOs. */
   checked_against_utxos?: boolean;
+  /** The block of that check. Null when it was against the live list. */
+  checked_at_height?: number | null;
+  /** `"stored"` for a history built ahead of time. The fields down to `downsampled` come only with it. */
+  source?: string;
+  /** What it was checked against: `utxo_set` or `index`. */
+  checked_against?: string;
+  /** The newest block in it; later ones are missing. */
+  as_of_height?: number;
+  /** All that the address received and sent, decimal strings in base units. */
+  received?: string;
+  sent?: string;
+  from?: number | null;
+  opening?: string | null;
+  /** Points before thinning. With `downsampled: true`, `points` has fewer. */
+  block_points?: number;
+  downsampled?: boolean;
+  /** `too-large` only: the state of a stored history being built for this address. */
+  stored_build?: { state: string; applied?: number; total?: number | null; queued_secs?: number | null };
   /** False when history paging ran out of time; points then cover only part of it. */
   complete?: boolean;
-  points: BalancePoint[];
+  /** Absent when `available` is false. */
+  points?: BalancePoint[];
 }
 
 export interface AddressRank {
@@ -274,6 +404,8 @@ export interface AddressRank {
   /** Decimal string in base units, when ranked. */
   balance?: string;
   utxo_count?: number;
+  /** The ranking's block, when ranked. Null when not known. */
+  height?: number | null;
 }
 
 // ---- rich list ------------------------------------------------------------------
@@ -295,7 +427,8 @@ export interface RichListBucket {
 
 export interface RichList {
   chain: string;
-  height: number;
+  /** The block of the ranking, which is redone about once an hour. Null when not known. */
+  height: number | null;
   /** `all`, or `transparent` on shielded chains, where shares are of transparent supply only. */
   scope: string;
   total_supply: string;
@@ -308,7 +441,8 @@ export interface RichList {
   ranked_count: number;
   limit: number;
   offset: number;
-  updated_at: string;
+  /** When the ranking was made (RFC 3339). Null when not known. */
+  updated_at: string | null;
   verified: boolean | null;
   verified_at: string | null;
   entries: RichListEntry[];
@@ -358,19 +492,21 @@ export interface ChainStats {
   chain: string;
   ticker: string;
   decimals: number;
-  height: string;
-  difficulty: number;
-  hashrate: number;
-  hashrate_window_blocks: number;
+  /** The newest block we have sampled, a little behind the tip. Null, like all that is measured, without samples. */
+  height: string | null;
+  difficulty: number | null;
+  hashrate: number | null;
+  hashrate_window_blocks: number | null;
   block_target_secs: number;
-  block_interval_24h_secs: number;
-  blocks_24h: string;
-  samples_full_24h: string;
+  block_interval_24h_secs: number | null;
+  blocks_24h: string | null;
+  samples_full_24h: string | null;
   txs_per_block_24h: number | null;
   /** Null on chains with no market we can quote — never a price of 0. */
   market: MarketQuote | null;
   market_note: string | null;
-  supply?: Supply;
+  /** Null when we hold no figure. */
+  supply: Supply | null;
 }
 
 // ---- charts ---------------------------------------------------------------------
@@ -420,7 +556,8 @@ export interface HolderCharts {
   range: string;
   /** Number of daily snapshots behind the series; one means "still collecting". */
   snapshots: number;
-  since: number;
+  /** Null when `range` has no snapshot. */
+  since: number | null;
   t: number[];
   supply: string[];
   address_count: number[];
@@ -437,17 +574,20 @@ export interface MempoolInfo {
   vsize: number;
   /** Null when it could not be measured. Never 0 for unknown. */
   total_fee: Sats | null;
+  /** Absent when `total_fee` is null. */
+  total_fee_str?: string;
 }
 
 export interface MempoolTxs {
   count: number;
   /**
-   * `fee` and `vsize` are null when the node does not state them. `feerate` is
+   * `fee` (with `fee_str`) and `vsize` are null when the node does not state them. `feerate` is
    * null without both, or when `vsize` is 0 (Litecoin's MWEB-only transactions).
    */
   txs: Array<{
     txid: string;
     fee: Sats | null;
+    fee_str: string | null;
     vsize: number | null;
     feerate: number | null;
     time: number;
@@ -474,28 +614,33 @@ export interface OverviewChain {
   color: string;
   decimals: number;
   model: string;
+  /** While false, `height`, `headers` and `tip_hash` are placeholders (0 and ""), not measurements. */
   online: boolean;
   state: string;
   height: number;
   headers: number;
   tip_hash: string;
-  /** The tip block's own timestamp, read from the node. */
-  tip_time: number;
-  difficulty: number;
-  hashrate: number;
-  /** 30 days of daily mean hashrate; null for a day with no sample. */
-  hashrate_30d: Array<number | null>;
+  /** The tip block's own timestamp, read from the node. Null when it did not answer in time. */
+  tip_time: number | null;
+  difficulty: number | null;
+  hashrate: number | null;
+  /** 30 days of daily mean hashrate; null for a day with no sample, or as a whole when there is none. */
+  hashrate_30d: Array<number | null> | null;
+  /** 30 closed days of daily closing price, USD. Null without a market quote. */
+  price_30d: Array<number | null> | null;
   block_target_secs: number;
-  block_interval_24h_secs: number;
-  blocks_24h: string;
+  block_interval_24h_secs: number | null;
+  blocks_24h: string | null;
   txs_per_block_24h: number | null;
   mempool: { count: number; vsize: number } | null;
   market: MarketQuote | null;
   market_note: string | null;
-  supply?: Supply;
+  /** Null when we hold no figure. */
+  supply: Supply | null;
   /** The chain's rich list has finished building. */
   richlist: boolean;
-  indexer_online: boolean;
+  /** Null when not known. */
+  indexer_online: boolean | null;
 }
 
 export interface Overview {
@@ -505,6 +650,8 @@ export interface Overview {
   generated_at: number;
   hashrate_30d_from: number;
   hashrate_30d_bucket_secs: number;
+  price_30d_from: number;
+  price_30d_bucket_secs: number;
 }
 
 export interface SearchResult {
@@ -513,6 +660,8 @@ export interface SearchResult {
   id: string;
   height?: number;
   confirmed?: boolean;
+  /** Transactions only: the reorged-out block that alone holds it. */
+  orphaned_block?: string;
   /** Absent means "could not establish", which is not zero. */
   tx_count?: number;
 }
@@ -529,6 +678,8 @@ export interface SearchResponse {
    */
   complete: boolean;
   inconclusive: string[];
+  /** Present when `query` is nothing we recognise. */
+  note?: string;
 }
 
 export interface NodeStatus {
@@ -537,6 +688,7 @@ export interface NodeStatus {
   ticker: string;
   color: string;
   enabled: boolean;
+  /** While false, the node's figures below are placeholders (0 and ""), not measurements. */
   online: boolean;
   state: string;
   blocks: number;
@@ -595,8 +747,8 @@ export interface MiningPools {
   range: string;
   /** Window start (unix seconds); null for `range=all`. */
   from: number | null;
-  /** Oldest block we hold (unix seconds). */
-  collected_since: number;
+  /** Oldest block we hold (unix seconds); null when we hold none. */
+  collected_since: number | null;
   /** False when the window reaches back past `collected_since`; shares then cover only what we hold. */
   complete: boolean;
   blocks: number;
@@ -606,7 +758,7 @@ export interface MiningPools {
   unidentified: { blocks: number; share: number };
 }
 
-export interface ValuePoolCharts {
+export interface SupplyBreakdown {
   chain: string;
   ticker: string;
   decimals: number;
@@ -631,6 +783,9 @@ export interface ValuePoolCharts {
   /** Per pool: balance after the last block in each bucket, decimal string; null means not tracked then, never zero. */
   series: Record<string, Array<string | null>>;
 }
+
+/** The former name of `SupplyBreakdown`. */
+export type ValuePoolCharts = SupplyBreakdown;
 
 // ---- MWEB (Litecoin) ------------------------------------------------------------------
 
@@ -671,7 +826,8 @@ export interface MwebPeg {
 
 export interface MwebPegs {
   chain: string;
-  collected_from: number;
+  /** Null while nothing is collected. */
+  collected_from: number | null;
   complete_history: boolean;
   /** Pass as `before` for the next page; null when there is none. */
   next_before: number | null;
@@ -682,7 +838,8 @@ export interface MwebSupply {
   chain: string;
   range: string;
   bucket_secs: number;
-  collected_from: number;
+  /** Null while nothing is collected. */
+  collected_from: number | null;
   complete_history: boolean;
   /** Bucket start times (unix seconds), aligned with every series. */
   t: number[];
@@ -722,7 +879,8 @@ export interface MasternodeSummary {
   payment_cycle: { blocks: number; secs: number; estimate: boolean };
   /** Newest payment the list records; measure `last_paid_height` against this. */
   list_height: number;
-  payments_collected_from: number;
+  /** Null while no payment is collected. */
+  payments_collected_from: number | null;
   payments_24h: {
     blocks: number;
     through_height: number;
@@ -745,7 +903,8 @@ export interface Masternode {
   payee: string;
   /** ProTx format (BLS key scheme), NOT the software version. */
   protx_version: number;
-  registered_height: number;
+  /** Null when not known. */
+  registered_height: number | null;
   /** Null means never paid. */
   last_paid_height: number | null;
   consecutive_payments: number;

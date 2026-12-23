@@ -27,6 +27,25 @@ export function toBigInt(v: Sats | bigint | null | undefined): bigint | null {
   return Number.isSafeInteger(v) ? BigInt(v) : null;
 }
 
+/**
+ * One amount as an exact bigint, or a TypeError: for code where a wrong amount
+ * is worse than none. Pass the number and its `_str` twin:
+ *
+ * ```ts
+ * exactAmount(utxo.value, utxo.value_str);
+ * exactAmount(entry.balance); // fields that are only ever a string
+ * ```
+ *
+ * The string wins. Without one, the number counts only when it is a safe
+ * integer. An unknown amount (absent or null) throws too: it is not 0.
+ */
+export function exactAmount(amount: Sats | null | undefined, exactString?: string | null): bigint {
+  const source = exactString ?? amount;
+  if (source === null || source === undefined) throw new TypeError("the amount is unknown");
+  if (typeof source === "string" ? /^-?\d+$/.test(source) : Number.isSafeInteger(source)) return BigInt(source);
+  throw new TypeError(`not an exact amount: "${source}"`);
+}
+
 const MAX = BigInt(Number.MAX_SAFE_INTEGER);
 
 /** `JSON.parse`, except integers outside ±2^53 become decimal strings. */

@@ -1,5 +1,5 @@
-import { CcnodesApiError, CcnodesNetworkError } from "./errors.js";
-import { parseJson } from "./json.js";
+import { CcnodesApiError, CcnodesIncompleteListError, CcnodesNetworkError } from "./errors.js";
+import { exactAmount, parseJson } from "./json.js";
 import { TokenBucket } from "./limiter.js";
 import { ChainRegistry, type ManifestCache } from "./manifest.js";
 import { SDK_VERSION } from "./version.js";
@@ -35,10 +35,13 @@ import type {
   Pricing,
   RichList,
   SearchResponse,
+  SupplyBreakdown,
   Tip,
   Transaction,
   Usage,
   Utxo,
+  UtxoList,
+  UtxoPage,
   ValuePoolCharts,
 } from "./types.js";
 
@@ -80,6 +83,9 @@ export interface Page {
   limit?: number;
   offset?: number;
 }
+
+/** The first wait before a changed list is read again; it doubles each time. */
+const LIST_RESTART_WAIT_MS = 1000;
 
 type Query = Record<string, string | number | boolean | undefined>;
 
@@ -189,17 +195,75 @@ export class CcnodesClient {
 
   // ---- addresses ---------------------------------------------------------------------
 
-  /** Balance and counters. Check `available` before reading zeros as zeros. */
+  /** Balance and counters. Check `available` and `unmeasured` before reading zeros as zeros. */
   address(chain: string, address: string, o?: RequestOptions): Promise<AddressStats> {
     return this.get(`/${seg(chain)}/address/${seg(address)}`, undefined, o);
   }
-  /** Most recent transactions, newest first. */
-  addressTxs(chain: string, address: string, o?: RequestOptions): Promise<Transaction[]> {
-    return this.get(`/${seg(chain)}/address/${seg(address)}/txs`, undefined, o);
+  /**
+   * Transactions, newest first, mempool included. To page through CONFIRMED
+   * history, pass `after: ""` for its newest page, then the last txid of each
+   * page for the next one. A page holds 25 transactions, or more when one block
+   * needs it, so do not read a page's length as a sign of the end.
+   *
+   * An empty page is the end of the history, but also the answer to an `after`
+   * the address no longer has (its block was reorged out). To be sure that you
+   * have them all, compare with `chain_stats.tx_count` of `address()`.
+   */
+  addressTxs(chain: string, address: string, opts: { after?: string } & RequestOptions = {}): Promise<Transaction[]> {
+    // Not through `query`, which leaves out an empty value: here it has a meaning.
+    const after = opts.after === undefined ? "" : `?after=${seg(opts.after)}`;
+    return this.get(`/${seg(chain)}/address/${seg(address)}/txs${after}`, undefined, opts);
   }
-  /** Unspent outputs, capped by the server (2,000); a capped list is not a balance. */
+  /**
+   * The newest unspent outputs: at most 2,000, and nothing here says when there
+   * are more. For a balance or for coin selection use `allAddressUtxos`.
+   */
   addressUtxos(chain: string, address: string, o?: RequestOptions): Promise<Utxo[]> {
     return this.get(`/${seg(chain)}/address/${seg(address)}/utxo`, undefined, o);
+  }
+  /** One page of unspent outputs, newest first, with the totals of the whole list. */
+  async addressUtxoPage(chain: string, address: string, opts: { after?: string } & RequestOptions = {}): Promise<UtxoPage> {
+    const path = `/${seg(chain)}/address/${seg(address)}/utxo`;
+    const { text, headers } = await this.send("GET", path, { after: opts.after }, undefined, "text/plain", this.apiKey, opts.signal);
+    const totalCount = headers.get("x-total-count") ?? "";
+    const totalValue = headers.get("x-total-value") ?? "";
+    if (!/^\d+$/.test(totalCount) || !/^\d+$/.test(totalValue)) {
+      throw new CcnodesIncompleteListError(`GET ${path}: the answer does not say how many outputs there are`);
+    }
+    const asOfHeight = headers.get("x-as-of-height");
+    return {
+      utxos: parseJson<Utxo[]>(text),
+      totalCount: Number(totalCount),
+      totalValue,
+      asOfHeight: asOfHeight === null ? null : Number(asOfHeight),
+      nextAfter: headers.get("x-next-after"),
+    };
+  }
+  /**
+   * EVERY unspent output of an address, all true at one moment, or an error:
+   * never a partial list. What was read is checked against the count and the
+   * value the server states. When the list changes on the way, it is read again
+   * from the start, up to `maxRestarts` times (default 3); after that it throws
+   * a `CcnodesIncompleteListError`.
+   *
+   * One request per 2,000 outputs. A live answer (`asOfHeight: null`) includes
+   * unconfirmed outputs; see each one's `status`. Outputs paid to a bare public
+   * key instead of an address can be missing from the server's list.
+   */
+  async allAddressUtxos(
+    chain: string,
+    address: string,
+    opts: { maxRestarts?: number } & RequestOptions = {},
+  ): Promise<UtxoList> {
+    const maxRestarts = opts.maxRestarts ?? 3;
+    for (let restarts = 0; ; restarts++) {
+      const result = await this.readUtxoPages(chain, address, opts.signal);
+      if (typeof result !== "string") return result;
+      if (restarts >= maxRestarts) {
+        throw new CcnodesIncompleteListError(`unspent outputs of ${address} on ${chain}: ${result}`);
+      }
+      await sleep(LIST_RESTART_WAIT_MS * 2 ** restarts);
+    }
   }
   /** Rich-list rank and exact balance, where the chain's rich list is built. */
   addressRank(chain: string, address: string, o?: RequestOptions): Promise<AddressRank> {
@@ -252,11 +316,15 @@ export class CcnodesClient {
     return this.get(`/${seg(chain)}/pools`, { range: opts.range }, opts);
   }
   /**
-   * Value-pool balances over time: shielded pools (Zcash, Ycash), MWEB (Litecoin, Junkcoin), Platform credit (Dash).
-   * 404 on other chains; `isBuilding` until the ledger is collected.
+   * How the supply is split across pools, over time: shielded pools (Zcash, Ycash), MWEB (Litecoin, Junkcoin),
+   * Platform credit (Dash). 404 on other chains; `isBuilding` until the ledger is collected.
    */
+  supplyBreakdown(chain: string, opts: { range?: ChartRange } & RequestOptions = {}): Promise<SupplyBreakdown> {
+    return this.get(`/${seg(chain)}/charts/supply-breakdown`, { range: opts.range }, opts);
+  }
+  /** @deprecated The API renamed this. Same data: `supplyBreakdown`. */
   valuePoolCharts(chain: string, opts: { range?: ChartRange } & RequestOptions = {}): Promise<ValuePoolCharts> {
-    return this.get(`/${seg(chain)}/charts/value-pools`, { range: opts.range }, opts);
+    return this.supplyBreakdown(chain, opts);
   }
 
   // ---- MWEB ---------------------------------------------------------------------------
@@ -344,12 +412,44 @@ export class CcnodesClient {
     init: { body?: unknown; bearer?: string; signal?: AbortSignal } = {},
   ): Promise<unknown> {
     const body = init.body === undefined ? undefined : JSON.stringify(init.body);
-    const text = await this.send(method, path, undefined, body, "application/json", init.bearer, init.signal);
+    const { text } = await this.send(method, path, undefined, body, "application/json", init.bearer, init.signal);
     return text ? parseJson(text) : null;
   }
 
-  private text(method: string, path: string, query: Query | undefined, body: string | undefined, o?: RequestOptions) {
-    return this.send(method, path, query, body, "text/plain", this.apiKey, o?.signal);
+  /** All pages of one state of the list, or the reason why they are not that. */
+  private async readUtxoPages(chain: string, address: string, signal?: AbortSignal): Promise<UtxoList | string> {
+    const utxos: Utxo[] = [];
+    const outpoints = new Set<string>();
+    let value = 0n;
+    let first: UtxoPage | undefined;
+    let after: string | undefined;
+    do {
+      const page = await this.addressUtxoPage(chain, address, { after, signal });
+      first ??= page;
+      if (
+        page.asOfHeight !== first.asOfHeight ||
+        page.totalCount !== first.totalCount ||
+        page.totalValue !== first.totalValue
+      ) {
+        return "the list changed while it was read";
+      }
+      for (const utxo of page.utxos) {
+        utxos.push(utxo);
+        outpoints.add(`${utxo.txid}:${utxo.vout}`);
+        value += exactAmount(utxo.value, utxo.value_str);
+      }
+      if (outpoints.size !== utxos.length) return "the server listed an output twice";
+      if (page.nextAfter !== null && page.utxos.length === 0) return "the server sent an empty page that is not the last";
+      after = page.nextAfter ?? undefined;
+    } while (after !== undefined);
+    const { totalCount, totalValue, asOfHeight } = first;
+    if (utxos.length !== totalCount) return `the server listed ${utxos.length} of ${totalCount} outputs`;
+    if (value !== BigInt(totalValue)) return `the outputs add up to ${value}, but the server states ${totalValue}`;
+    return { utxos, totalCount, totalValue, asOfHeight };
+  }
+
+  private async text(method: string, path: string, query: Query | undefined, body: string | undefined, o?: RequestOptions) {
+    return (await this.send(method, path, query, body, "text/plain", this.apiKey, o?.signal)).text;
   }
 
   private async send(
@@ -360,7 +460,7 @@ export class CcnodesClient {
     contentType: string,
     bearer: string | undefined,
     signal: AbortSignal | undefined,
-  ): Promise<string> {
+  ): Promise<{ text: string; headers: Headers }> {
     const url = this.baseUrl + path + qs(query);
     const headers: Record<string, string> = { accept: "application/json", "x-ccnodes-client": this.clientId };
     if (bearer) headers.authorization = `Bearer ${bearer}`;
@@ -397,7 +497,7 @@ export class CcnodesClient {
         clearTimeout(timer);
         signal?.removeEventListener("abort", onAbort);
       }
-      if (resp.ok) return text;
+      if (resp.ok) return { text, headers: resp.headers };
 
       let parsed: unknown;
       try {

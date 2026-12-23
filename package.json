@@ -1,6 +1,6 @@
 {
   "name": "ccnodes",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Typed client for the ccnodes multi-chain UTXO explorer API — Bitcoin, Litecoin, Dogecoin, Zcash and more, from nodes we run ourselves.",
   "license": "MIT",
   "author": "KMSoftwareHQ",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatUnits, parseJson, toBigInt } from "../src/index.js";
+import { exactAmount, formatUnits, parseJson, toBigInt } from "../src/index.js";
 import { quoteUnsafeIntegers } from "../src/json.js";
 
 describe("lossless JSON", () => {
@@ -32,6 +32,43 @@ describe("lossless JSON", () => {
 
   it("handles negative unsafe integers and arrays", () => {
     expect(parseJson<Array<number | string>>("[-99999999999999999999, 1]")).toEqual(["-99999999999999999999", 1]);
+  });
+});
+
+describe("exactAmount", () => {
+  // trumpow 45e7a29e9a61…98e638:0
+  const large = '{"value":534940497967106400,"value_str":"534940497967106400"}';
+
+  it("reads the string, whichever JSON parser produced the amount", () => {
+    for (const parse of [parseJson, JSON.parse]) {
+      const output = parse(large) as { value: number | string; value_str: string };
+      expect(exactAmount(output.value, output.value_str)).toBe(534940497967106400n);
+    }
+  });
+
+  it("takes a number only when it is a safe integer", () => {
+    expect(exactAmount(0)).toBe(0n);
+    expect(exactAmount(-5)).toBe(-5n);
+    expect(exactAmount(9007199254740991)).toBe(9007199254740991n);
+    for (const inexact of [9007199254740992, JSON.parse(large).value, 1.5, NaN, Infinity]) {
+      expect(() => exactAmount(inexact)).toThrow(TypeError);
+    }
+  });
+
+  it("takes an amount that is a string already", () => {
+    expect(exactAmount("19858439000000000000")).toBe(19858439000000000000n);
+  });
+
+  it("throws on an unknown amount, never 0", () => {
+    expect(() => exactAmount(undefined)).toThrow(TypeError);
+    expect(() => exactAmount(null, null)).toThrow(TypeError);
+    expect(() => exactAmount(undefined, undefined)).toThrow(/unknown/);
+  });
+
+  it("does not fall back to the number when the string is malformed", () => {
+    for (const malformed of ["", " ", "1.5", "1e8", "0x10", "12 "]) {
+      expect(() => exactAmount(12, malformed)).toThrow(/not an exact amount/);
+    }
   });
 });
 

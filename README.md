@@ -29,8 +29,8 @@ Node 18+, modern browsers, Deno and Bun. No runtime dependencies. ESM and Common
 | **Search** | `search(q)`: a txid, block hash, height or address, across every chain at once |
 | **Blocks** | `tip`, `blocks`, `block(chain, heightOrHash)`, `blockTxs` |
 | **Transactions** | `tx`, `txHex`, `broadcast` |
-| **Addresses** | `address`, `addressTxs`, `addressUtxos`, `addressRank`, `balanceHistory` |
-| **Rich lists & stats** | `richList`, `stats`, `charts`, `marketCharts`, `holderCharts` |
+| **Addresses** | `address`, `addressTxs`, `allAddressUtxos`, `addressUtxoPage`, `addressUtxos`, `addressRank`, `balanceHistory` |
+| **Rich lists & stats** | `richList`, `stats`, `charts`, `marketCharts`, `holderCharts`, `supplyBreakdown` |
 | **Mempool & fees** | `mempool`, `mempoolTxs`, `fees` |
 | **Account** | `pricing()`, `usage()`; sign-in and API keys in [`ccnodes/account`](#api-keys-sign-in-with-a-wallet) |
 
@@ -45,19 +45,52 @@ Several chains here have a total supply **past 2^53 base units**: TrumPOW's is a
 
 So this client parses losslessly. Any integer outside the safe range arrives as an
 exact decimal **string**, which is why amount fields are typed `Sats = number | string`.
-On most chains you'll only ever see numbers; when you need arithmetic you can trust on
-every chain, convert:
+Beside most amounts the API also sends the same value as a decimal string (`value_str`,
+`fee_str`, …). For arithmetic, give both to `exactAmount`:
 
 ```ts
-import { toBigInt, formatUnits } from "ccnodes";
+import { exactAmount, formatUnits } from "ccnodes";
 
-const s = await cc.address("trumpow", addr);
-const funded = toBigInt(s.chain_stats.funded_txo_sum); // bigint, exact
-formatUnits(funded!, 8); // "194500000000.00000001", no float involved
+const tx = await cc.tx("trumpow", "45e7a29e9a61701afa566ef7cd83412b4bfbb7dc72b3d192ec5a19c2e98fe638");
+const paid = exactAmount(tx.vout[0].value, tx.vout[0].value_str); // 534940497967106400n
+formatUnits(paid, 8); // "5349404979.671064", no float involved
 ```
+
+It uses the string, or the number if that is a safe integer. Anything else throws, an
+unknown amount included: that is not 0. (`toBigInt` returns `null` instead.)
 
 Fields the API already sends as strings (rich-list balances, supplies, market caps) are
 typed `string`.
+
+## All unspent outputs of an address
+
+The API sends at most 2,000 outputs per answer. `allAddressUtxos` reads all of them, or
+throws; it never returns part of the list:
+
+```ts
+const { utxos, totalValue, asOfHeight } = await cc.allAddressUtxos("trumpow", address);
+```
+
+The outputs are checked against the count and value the server states. If the list changes
+while it is read, the client starts again (`maxRestarts`, default 3), then gives up with a
+`CcnodesIncompleteListError`. `asOfHeight` is the block the list is true at, or `null` for a
+live one, which includes unconfirmed outputs.
+
+`addressUtxos` returns only the first 2,000, without saying so.
+
+## Page through an address's history
+
+```ts
+let page = await cc.addressTxs("trumpow", address, { after: "" }); // newest confirmed page
+while (page.length > 0) {
+  for (const tx of page) console.log(tx.txid);
+  page = await cc.addressTxs("trumpow", address, { after: page[page.length - 1].txid });
+}
+```
+
+A page has 25 transactions, or more when one block needs it. If a reorg removes the
+transaction you continue from, the next page is empty too, so compare the number you read
+with `chain_stats.tx_count` from `address()`.
 
 ## Honest answers
 
@@ -74,6 +107,17 @@ The API prefers "we don't know" to a plausible wrong number, and the types say s
   An empty `results` then means *not established*, not *does not exist*.
 - **`address().available === false`**: the address has too much history to summarise. Its
   counters are zeroed and must be read as *unknown*, never as zero.
+- **`address().unmeasured`**: names the counters this chain's index can't measure. Ignore
+  those. The balance is exact all the same:
+  ```ts
+  const { available, chain_stats: s } = await cc.address("bitcoin", address);
+  if (available === false) throw new Error("balance unknown");
+  const balance = exactAmount(s.funded_txo_sum, s.funded_txo_sum_str) - exactAmount(s.spent_txo_sum, s.spent_txo_sum_str);
+  ```
+- **`size`, `weight`, `vsize` absent**: the node didn't supply them. On Dash, Ycash and Zcash
+  a `weight` of 0 means the same.
+- **`status.orphaned_block`**: a reorg removed the only block that holds this transaction. It
+  is neither confirmed nor waiting in the mempool.
 - **`fee` absent** means it couldn't be stated exactly. It is never estimated. On shielded
   chains it includes the pool terms, so it's correct where `inputs − outputs` isn't.
 - **`market.stale`**: the price feed hasn't updated for a while. The price shown is the last
