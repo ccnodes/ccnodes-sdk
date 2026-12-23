@@ -86,6 +86,10 @@ export async function fakeUtxoServer(outputs: FakeOutput[], pageSize: number) {
   return {
     state,
     baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`,
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        server.closeAllConnections(); // Node 18 otherwise waits for idle ones to time out
+      }),
   };
 }
