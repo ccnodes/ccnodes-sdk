@@ -324,6 +324,11 @@ export interface AddressStats {
    * Zcash: both output counts.
    */
   unmeasured?: string[];
+  /**
+   * True: payments to the address's bare public key may be missing, here and on
+   * the address's other endpoints. Absent otherwise.
+   */
+  may_be_incomplete?: true;
 }
 
 export interface Utxo {
@@ -332,6 +337,11 @@ export interface Utxo {
   value: Sats;
   value_str: string;
   status: TxStatus;
+  /**
+   * "pubkey": paid to the address's bare public key, so it is not spent like a
+   * pay-to-pubkey-hash output. Only a live list says this (`asOfHeight: null`).
+   */
+  scriptpubkey_type?: "pubkey";
 }
 
 /** Every unspent output of an address (`allAddressUtxos`). */

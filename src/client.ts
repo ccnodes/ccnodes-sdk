@@ -283,8 +283,9 @@ export class CcnodesClient {
    * One that times out ends the read with a `CcnodesNetworkError`.
    *
    * A live answer (`asOfHeight: null`) includes
-   * unconfirmed outputs; see each one's `status`. Outputs paid to a bare public
-   * key instead of an address can be missing from the server's list.
+   * unconfirmed outputs; see each one's `status`. Outputs paid to the address's
+   * bare public key are included where the chain's node lists them under the
+   * address, and have `scriptpubkey_type: "pubkey"`.
    */
   async allAddressUtxos(
     chain: string,
