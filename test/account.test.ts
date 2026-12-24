@@ -43,10 +43,10 @@ function fakeServer(opts: { maxKeys?: number; existingKeys?: number } = {}) {
       return { body: { token: "ccxs_sess", account_id: 7, address: n.address, expires_in: 604800 } };
     }
     if (headers.authorization !== "Bearer ccxs_sess") return { status: 401, body: { error: "no session" } };
-    if (path === "/me") return { body: { account_id: 7, max_keys: opts.maxKeys ?? 2, plan: "free", rate_per_sec: 8 } };
+    if (path === "/me") return { body: { account_id: 7, max_keys: opts.maxKeys ?? 2, rate_per_sec: 8 } };
     if (path === "/me/keys" && method === "GET") return { body: { keys } };
     if (path === "/me/keys" && method === "POST") {
-      if (keys.length >= (opts.maxKeys ?? 2)) return { status: 400, body: { error: "key limit reached (2) — upgrade your plan for more" } };
+      if (keys.length >= (opts.maxKeys ?? 2)) return { status: 400, body: { error: "key limit reached (2)" } };
       const id = nextId++;
       keys.push({ id, label: b.label ?? null, tier: "free", active: true, created_at: "t" });
       return { body: { id, key: `ccx_new${id}` } };
@@ -87,7 +87,7 @@ describe("ensureApiKey", () => {
     expect(srv.keys).toHaveLength(1);
   });
 
-  it("refuses rather than rotating a key it did not create when the plan is full", async () => {
+  it("refuses rather than rotating a key it did not create when the account is full", async () => {
     const srv = fakeServer({ maxKeys: 2, existingKeys: 2 });
     const client = new CcnodesClient({ baseUrl: base, fetch: srv.fn });
     const err = await ensureApiKey({ client, ...(await privateKeySigner(PK)) }).catch((e) => e);

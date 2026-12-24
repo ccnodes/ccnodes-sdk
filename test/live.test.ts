@@ -20,7 +20,6 @@ describe.skipIf(!live)("live API", () => {
     const s = await c.search("1");
     expect(s.complete === true || s.inconclusive.length > 0).toBe(true);
     expect((await c.status()).length).toBeGreaterThan(5);
-    expect(typeof (await c.pricing()).enforced).toBe("boolean");
   }, 60_000);
 
   for (const chain of ["bitcoin", "litecoin", "dogecoin", "ycash", "zcash"]) {

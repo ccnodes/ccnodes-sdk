@@ -32,7 +32,6 @@ import type {
   Overview,
   P2PNetwork,
   P2PNodeList,
-  Pricing,
   RichList,
   SearchResponse,
   SupplyBreakdown,
@@ -58,12 +57,15 @@ export interface CcnodesClientOptions {
   baseUrl?: string;
   /**
    * Steady request rate the client paces itself to. Default 8/s, the
-   * anonymous tier's rate. Set it to your plan's `rate_per_sec` when using a key.
+   * rate without a key. With a key, set it to the account's `rate_per_sec`.
    */
   ratePerSec?: number;
   /** Requests allowed at once before pacing starts. Default `max(rate × 5, 40)`, as the server does. */
   burst?: number;
-  /** Retries for reads that failed transiently (network, 429, 5xx). Default 3. */
+  /**
+   * Retries for reads that failed transiently (network, 429, 5xx). Default 3.
+   * A 429 for the daily limit is not retried: that resets at 00:00 UTC.
+   */
   maxRetries?: number;
   /** Per-attempt timeout. Default 30s. */
   timeoutMs?: number;
@@ -157,11 +159,7 @@ export class CcnodesClient {
   status(o?: RequestOptions): Promise<NodeStatus[]> {
     return this.get("/status", undefined, o);
   }
-  /** Plans, endpoint costs and whether billing is enforced. */
-  pricing(o?: RequestOptions): Promise<Pricing> {
-    return this.get("/pricing", undefined, o);
-  }
-  /** Usage and quota for the API key this client was built with. */
+  /** Usage and limits for the API key this client was built with. */
   usage(o?: RequestOptions): Promise<Usage> {
     return this.get("/account/usage", undefined, o);
   }
@@ -562,13 +560,17 @@ export class CcnodesClient {
       const reason = (parsed as { error?: string } | undefined)?.error ?? `HTTP ${resp.status}`;
       const err = new CcnodesApiError(resp.status, reason, parsed, label);
       const gatewayTimedOut = resp.status === 504;
-      if (attempt >= this.maxRetries || !retryableStatus(method, path, err) || (gatewayTimedOut && !retryTimeouts)) throw err;
+      const dailyLimitReached = resp.status === 429 && Number(resp.headers.get("retry-after")) > LONGEST_RETRY_AFTER_SECS;
+      if (dailyLimitReached || attempt >= this.maxRetries || !retryableStatus(method, path, err) || (gatewayTimedOut && !retryTimeouts)) throw err;
       await sleep(backoffMs(attempt));
     }
   }
 }
 
 // ---- helpers --------------------------------------------------------------------------
+
+/** A longer `Retry-After` is the daily limit, not the per-second rate. */
+const LONGEST_RETRY_AFTER_SECS = 10;
 
 function retryableMethod(method: string, path: string): boolean {
   // Re-sending a broadcast is safe (a known tx answers already_known), and a

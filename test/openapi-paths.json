@@ -1,23 +1,17 @@
 {
   "_generated": "by scripts/snapshot-openapi-paths.mjs; do not edit by hand",
   "source": "https://ccnodes.net/explorer/v1/openapi.json",
-  "date": "2026-12-23",
+  "date": "2026-12-24",
   "operations": [
     "GET /account/usage",
+    "GET /auth/methods",
     "GET /chains",
     "GET /me",
-    "GET /me/balance",
     "GET /me/keys",
-    "GET /me/ledger",
-    "GET /me/payments",
-    "GET /me/topups",
-    "GET /me/topups/{id}",
     "GET /me/usage",
     "GET /overview",
-    "GET /pricing",
     "GET /search",
     "GET /status",
-    "GET /topups/options",
     "GET /{chain}/address/{address}",
     "GET /{chain}/address/{address}/balance-history",
     "GET /{chain}/address/{address}/rank",
@@ -60,7 +54,6 @@
     "POST /auth/siwe/verify",
     "POST /me/keys",
     "POST /me/keys/{id}/rotate",
-    "POST /me/topups",
     "POST /{chain}/tx"
   ]
 }
