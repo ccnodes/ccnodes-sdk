@@ -2,7 +2,14 @@
 
 ## 0.2.0 — unreleased
 
-For API v0.10.
+For API v0.12.
+
+### Payments to a public key
+
+- `AddressStats.may_be_incomplete` and `Utxo.scriptpubkey_type`. On Dogecoin,
+  Dingocoin, Luckycoin, Pepecoin, Shibacoin and TrumPOW an address now includes
+  outputs paid to its bare public key. If you build transactions, check the
+  type: such an output needs another kind of signature script.
 
 ### Daily limit
 
