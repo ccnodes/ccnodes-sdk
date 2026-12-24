@@ -34,9 +34,6 @@ export interface AccountInfo {
   account_id: number;
   address: string | null;
   email: string | null;
-  plan: string;
-  plan_status: string | null;
-  monthly_cu: number | null;
   rate_per_sec: number;
   /** How many keys this account may hold. Revoked keys still count against it. */
   max_keys: number;
@@ -102,7 +99,7 @@ export class CcnodesAccount {
   async listKeys(): Promise<ApiKeyInfo[]> {
     return ((await this.call("GET", "/me/keys")) as { keys: ApiKeyInfo[] }).keys;
   }
-  /** Create a key. Fails with `key limit reached` once the plan's cap is used. */
+  /** Create a key. Fails with `key limit reached` once the account holds `max_keys`. */
   createKey(label?: string): Promise<NewApiKey> {
     return this.call("POST", "/me/keys", label ? { label } : {}) as Promise<NewApiKey>;
   }
@@ -159,7 +156,7 @@ export class KeyLimitError extends Error {
     readonly maxKeys: number,
   ) {
     super(
-      `this account already holds ${keys.length} API key(s) and its plan allows ${maxKeys} ` +
+      `this account already holds ${keys.length} API key(s) and may hold ${maxKeys} ` +
         `(revoked keys count). ensureApiKey will not rotate a key it did not create, because ` +
         `that would break whatever is using it. Pass { rotateKeyId: <id> } to replace one ` +
         `deliberately, or use an existing key directly. Keys: ` +
@@ -194,9 +191,9 @@ export interface EnsuredKey {
 /**
  * Get an API key for a wallet, creating one at most ONCE.
  *
- * Free plans hold two keys for life (revoked keys count), and the server
+ * An account holds two keys for life (revoked keys count), and the server
  * returns a raw key exactly once. So this reuses a stored key whenever there
- * is one, creates a key only when the plan has room, and never rotates unless
+ * is one, creates a key only when there is room, and never rotates unless
  * asked — a library that minted a key per run would brick the account on its
  * third run.
  */

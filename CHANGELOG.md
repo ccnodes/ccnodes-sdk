@@ -2,7 +2,12 @@
 
 ## 0.2.0 — unreleased
 
-For API v0.9.
+For API v0.10.
+
+### Daily limit
+
+- Once the daily limit is used up the API answers 429 with a `Retry-After` of
+  minutes or hours. The client now throws that at once instead of retrying it.
 
 ### Check your code: fields that can be missing or null
 

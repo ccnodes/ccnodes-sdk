@@ -120,6 +120,16 @@ describe("CcnodesClient", () => {
     expect(err.isRateLimited).toBe(true);
     expect(m.calls).toHaveLength(2);
   });
+  it("does not retry a 429 for the daily limit", async () => {
+    let requests = 0;
+    const dailyLimit: typeof fetch = async () => {
+      requests++;
+      return new Response(JSON.stringify({ error: "daily limit reached" }), { status: 429, headers: { "retry-after": "3600" } });
+    };
+    const err = await new CcnodesClient({ baseUrl: base, fetch: dailyLimit }).tip("bitcoin").catch((e) => e);
+    expect(err.isRateLimited).toBe(true);
+    expect(requests).toBe(1);
+  });
   it("builds the chain-data endpoints' paths and queries", async () => {
     const m = mockFetch({ body: {} });
     const c = new CcnodesClient({ baseUrl: base, fetch: m.fn });

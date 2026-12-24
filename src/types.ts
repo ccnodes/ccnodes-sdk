@@ -729,29 +729,6 @@ export interface NodeStatus {
   };
 }
 
-export interface Plan {
-  id: string;
-  name: string;
-  blurb: string;
-  usd_month: number | null;
-  monthly_cu: number | null;
-  rate_per_sec: number;
-  max_keys: number | null;
-}
-
-export interface Pricing {
-  /** False while the API is free in preview: usage is recorded, nothing is billed. */
-  enforced: boolean;
-  enabled: boolean;
-  plans: Plan[];
-  free_monthly_cu: number;
-  cu_per_usd: number;
-  min_usd: number;
-  endpoint_costs: Record<string, number>;
-  auth_methods: { siwe: boolean; email: boolean };
-  [k: string]: unknown;
-}
-
 export interface Usage {
   [k: string]: unknown;
 }

@@ -27,7 +27,6 @@ export const COVERAGE: Covered[] = [
   { op: "GET /overview", call: (c) => c.overview() },
   { op: "GET /search", call: (c) => c.search("x") },
   { op: "GET /status", call: (c) => c.status() },
-  { op: "GET /pricing", call: (c) => c.pricing() },
   { op: "GET /account/usage", call: (c) => c.usage() },
   { op: "GET /{chain}/blocks/tip", call: (c) => c.tip(chain) },
   { op: "GET /{chain}/blocks", call: (c) => c.blocks(chain) },
@@ -72,12 +71,12 @@ export const COVERAGE: Covered[] = [
 export const NOT_IN_SDK: Record<string, string> = {};
 
 /**
- * Account, auth and billing (`/me*`, `/auth/*`, `/topups*`) are the session
+ * Account and auth (`/me*`, `/auth/*`) are the session
  * plane, served by `ccnodes/account`, and are not checked here.
  */
 export function isDataOp(op: string): boolean {
   const path = op.slice(op.indexOf(" ") + 1);
-  return !/^\/(me|auth|topups)(\/|$)/.test(path);
+  return !/^\/(me|auth)(\/|$)/.test(path);
 }
 
 /** Data operations in `ops` with no SDK method and no `NOT_IN_SDK` entry. */

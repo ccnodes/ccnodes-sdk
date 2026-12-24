@@ -32,7 +32,7 @@ Node 18+, modern browsers, Deno and Bun. No runtime dependencies. ESM and Common
 | **Addresses** | `address`, `addressTxs`, `allAddressUtxos`, `addressUtxoPage`, `addressUtxos`, `addressRank`, `balanceHistory` |
 | **Rich lists & stats** | `richList`, `stats`, `charts`, `marketCharts`, `holderCharts`, `supplyBreakdown` |
 | **Mempool & fees** | `mempool`, `mempoolTxs`, `fees` |
-| **Account** | `pricing()`, `usage()`; sign-in and API keys in [`ccnodes/account`](#api-keys-sign-in-with-a-wallet) |
+| **Account** | `usage()`; sign-in and API keys in [`ccnodes/account`](#api-keys-sign-in-with-a-wallet) |
 
 Anything not wrapped yet: `cc.get<T>("/some/path", { query: "params" })`.
 
@@ -148,14 +148,14 @@ const { apiKey } = await ensureApiKey({
   ...signer,
   store: fileCredentialStore(), // ~/.ccnodes/credentials.json, mode 0600
 });
-const cc = new CcnodesClient({ apiKey, ratePerSec: 20 /* your plan's rate */ });
+const cc = new CcnodesClient({ apiKey, ratePerSec: 20 /* the account's rate_per_sec */ });
 ```
 
 `ensureApiKey` is careful on purpose:
 
 - It **reuses** a stored key with no network call. The server returns a raw key exactly
   once, so losing it means rotating, not re-creating.
-- It **creates at most one** key, and only when the plan has room. Free plans hold two keys
+- It **creates at most one** key, and only when there is room. An account holds two keys
   for life, and revoked keys count, so a library that minted a key per run would lock you
   out by the third run.
 - It **never rotates** a key it didn't create. Pass `{ rotate: true }` or
@@ -194,9 +194,9 @@ waits on our uptime. The list refreshes lazily, the first time you ask
 new CcnodesClient({
   apiKey,              // ccx_…; omit for the anonymous tier
   baseUrl,             // default https://ccnodes.net/explorer/v1
-  ratePerSec: 8,       // pace to your plan's rate (anonymous: 8/s)
+  ratePerSec: 8,       // pace to your rate (without a key: 8/s)
   burst,               // default max(rate × 5, 40), like the server
-  maxRetries: 3,       // reads: network errors, 429 and 5xx (never a 503 "building")
+  maxRetries: 3,       // reads: network errors, 429 and 5xx (never a 503 "building" or the daily limit)
   timeoutMs: 30_000,   // per attempt
   fetch,               // bring your own
   appId: "my-app/1.0", // appended to the client identifier
