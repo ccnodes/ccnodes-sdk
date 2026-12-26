@@ -69,7 +69,8 @@ describe.skipIf(!live)("live API", () => {
         expect(rl.entries.length).toBe(3);
         expect(typeof rl.entries[0]!.balance).toBe("string");
       } catch (e) {
-        expect((e as CcnodesApiError).isBuilding).toBe(true); // an honest "still scanning"
+        const { isBuilding, reason } = e as CcnodesApiError; // still scanning, or no list at all
+        expect(isBuilding || reason === "no-rich-list").toBe(true);
       }
     }, 120_000);
   }

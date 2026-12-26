@@ -27,6 +27,7 @@ export class CcnodesApiError extends Error {
    * The server's word for what went wrong, where it has one. For an address:
    * `invalid-address`, `address-not-indexed` (valid, but of a kind the index
    * cannot look up), `too-costly` (too much history) or `index-slow` (try again).
+   * For a rich list, rank or holder chart: `no-rich-list` (this chain has none).
    * New ones can appear.
    */
   get reason(): string | undefined {

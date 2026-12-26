@@ -104,10 +104,16 @@ The API prefers "we don't know" to a plausible wrong number, and the types say s
 
 - **`err.isBuilding`**: a rich list, rank or holder chart on a chain whose UTXO-set scan
   hasn't finished answers `503 {"state":"building"}`. That's a state, not an outage, so the
-  client doesn't retry it.
+  client doesn't retry it. A chain that has no rich list at all (Ycash) answers 404 with
+  `err.reason === "no-rich-list"`.
   ```ts
-  try { await cc.richList("ycash"); }
-  catch (e) { if (e instanceof CcnodesApiError && e.isBuilding) showStillScanning(); }
+  try { await cc.richList(chain); }
+  catch (e) {
+    if (!(e instanceof CcnodesApiError)) throw e;
+    if (e.isBuilding) showStillScanning();
+    else if (e.reason === "no-rich-list") hideRichList();
+    else throw e;
+  }
   ```
 - **`search().complete === false`**: some chains didn't answer in time (`inconclusive`).
   An empty `results` then means *not established*, not *does not exist*.

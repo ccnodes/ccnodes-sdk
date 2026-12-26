@@ -2,7 +2,12 @@
 
 ## 0.2.0 — unreleased
 
-For API v0.12.
+For API v0.14.2.
+
+### A chain without a rich list
+
+- Ycash has none. It answered `isBuilding`; it is now a 404 with `reason`
+  `no-rich-list`.
 
 ### Payments to a public key
 

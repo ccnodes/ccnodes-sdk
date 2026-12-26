@@ -79,10 +79,18 @@ describe("CcnodesClient", () => {
 
   it("does NOT retry a 503 building — it is a state, not an outage", async () => {
     const m = mockFetch({ status: 503, body: { error: "rich list is still being built", state: "building" } });
-    const err = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).richList("ycash").catch((e) => e);
+    const err = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).richList("bitcoin").catch((e) => e);
     expect(err).toBeInstanceOf(CcnodesApiError);
     expect(err.isBuilding).toBe(true);
     expect(err.message).toBe("rich list is still being built");
+    expect(m.calls).toHaveLength(1);
+  });
+
+  it("does not call a chain without a rich list one that is being built", async () => {
+    const m = mockFetch({ status: 404, body: { error: "no rich list for this chain", reason: "no-rich-list" } });
+    const err = await new CcnodesClient({ baseUrl: base, fetch: m.fn }).richList("ycash").catch((e) => e);
+    expect(err.isBuilding).toBe(false);
+    expect(err.reason).toBe("no-rich-list");
     expect(m.calls).toHaveLength(1);
   });
 

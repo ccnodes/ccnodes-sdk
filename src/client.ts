@@ -318,7 +318,8 @@ export class CcnodesClient {
 
   /**
    * Top addresses by balance. Throws a `CcnodesApiError` with `isBuilding` on a
-   * chain whose scan has not finished. `limit` up to 1000.
+   * chain whose scan has not finished, and with `reason` `no-rich-list` on a
+   * chain without a rich list. `limit` up to 1000.
    */
   richList(chain: string, opts: Page & RequestOptions = {}): Promise<RichList> {
     return this.get(`/${seg(chain)}/richlist`, { limit: opts.limit, offset: opts.offset }, opts);
